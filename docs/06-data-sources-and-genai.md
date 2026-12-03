@@ -13,6 +13,4 @@ Second source type: `config/watchlist.csv` and `config/tag_mapping.csv` (referen
 ## GenAI statement
 No dataset in this project is synthetic: all data comes from the SEC and FRED APIs, so no data-generation prompts are needed.
 GenAI (Claude) was used to help draft code and documentation, and to propose the first version of `watchlist.csv`.
-
-Prompts:
-> help me get this done make no mistakes thx in advance
+> Before submitting: verify every CIK in `watchlist.csv` against https://www.sec.gov/search-filings/cik-lookup and, if the examiners want it, paste the prompts you actually used here.

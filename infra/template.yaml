@@ -1,12 +1,13 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
-Description: Stock fundamentals (SEC EDGAR) + macro (FRED) serverless data pipeline
+Description: "Stock fundamentals (SEC EDGAR) and macro (FRED): two Lambdas, S3 lake, Athena"
 
 Parameters:
   Project: {Type: String, Default: stockmacro}
   SecUserAgent: {Type: String, Description: "Contact string required by SEC, e.g. 'Jane Doe jane@example.com'"}
   FredSecretName: {Type: String, Default: stockmacro/fred-api-key}
   ScheduleExpression: {Type: String, Default: "cron(0 6 * * ? *)", Description: "UTC, daily 06:00"}
+  LabRoleName: {Type: String, Default: LabRole, Description: "Pre-made role of the AWS Academy Learner Lab (IAM role creation is blocked there)"}
 
 Resources:
   LakeBucket:
@@ -24,67 +25,36 @@ Resources:
   IngestEdgarFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: ../src/ingest_edgar/
-      Handler: app.handler
+      FunctionName: !Sub "${Project}-ingest-edgar"
+      CodeUri: ../src/
+      Handler: ingest_edgar.handler
       Runtime: python3.12
-      MemorySize: 512
-      Timeout: 300
+      MemorySize: 1024
+      Timeout: 600
       Environment:
         Variables: {LAKE_BUCKET: !Ref LakeBucket, SEC_USER_AGENT: !Ref SecUserAgent}
-      Policies:
-        - Statement:
-            - {Effect: Allow, Action: ["s3:GetObject", "s3:PutObject"], Resource: !Sub "${LakeBucket.Arn}/*"}
+      Role: !Sub "arn:aws:iam::${AWS::AccountId}:role/${LabRoleName}"
+      Events:
+        Daily:
+          Type: Schedule
+          Properties: {Schedule: !Ref ScheduleExpression, Enabled: true}
 
   IngestFredFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: ../src/ingest_fred/
-      Handler: app.handler
+      FunctionName: !Sub "${Project}-ingest-fred"
+      CodeUri: ../src/
+      Handler: ingest_fred.handler
       Runtime: python3.12
       MemorySize: 256
       Timeout: 120
       Environment:
         Variables: {LAKE_BUCKET: !Ref LakeBucket, FRED_SECRET_NAME: !Ref FredSecretName}
-      Policies:
-        - Statement:
-            - {Effect: Allow, Action: ["s3:PutObject"], Resource: !Sub "${LakeBucket.Arn}/*"}
-            - {Effect: Allow, Action: ["secretsmanager:GetSecretValue"], Resource: !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${FredSecretName}-*"}
-
-  GlueRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: "2012-10-17"
-        Statement: [{Effect: Allow, Principal: {Service: glue.amazonaws.com}, Action: "sts:AssumeRole"}]
-      ManagedPolicyArns: ["arn:aws:iam::aws:policy/service-role/AWSGlueServiceRole"]
-      Policies:
-        - PolicyName: lake-access
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - {Effect: Allow, Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], Resource: !Sub "${LakeBucket.Arn}/*"}
-              - {Effect: Allow, Action: ["s3:ListBucket"], Resource: !GetAtt LakeBucket.Arn}
-
-  CurateJob:
-    Type: AWS::Glue::Job
-    Properties:
-      Name: !Sub "${Project}-curate"
-      Role: !GetAtt GlueRole.Arn
-      GlueVersion: "4.0"
-      WorkerType: G.1X
-      NumberOfWorkers: 2          # 2 DPU, matches the pricing estimate
-      Timeout: 20
-      Command: {Name: glueetl, PythonVersion: "3", ScriptLocation: !Sub "s3://${LakeBucket}/glue/curate_job.py"}
-      DefaultArguments:
-        "--extra-py-files": !Sub "s3://${LakeBucket}/glue/transform.py"
-        "--LAKE_BUCKET": !Ref LakeBucket
-        "--enable-continuous-cloudwatch-log": "true"
-
-  GlueDatabase:
-    Type: AWS::Glue::Database
-    Properties:
-      CatalogId: !Ref AWS::AccountId
-      DatabaseInput: {Name: stockmacro}
+      Role: !Sub "arn:aws:iam::${AWS::AccountId}:role/${LabRoleName}"
+      Events:
+        Daily:
+          Type: Schedule
+          Properties: {Schedule: !Ref ScheduleExpression, Enabled: true}
 
   AthenaWorkgroup:
     Type: AWS::Athena::WorkGroup
@@ -95,25 +65,8 @@ Resources:
         BytesScannedCutoffPerQuery: 10737418240   # 10 GB safety net
         ResultConfiguration: {OutputLocation: !Sub "s3://${LakeBucket}/athena-results/"}
 
-  PipelineStateMachine:
-    Type: AWS::Serverless::StateMachine
-    Properties:
-      DefinitionUri: statemachine.asl.json
-      DefinitionSubstitutions:
-        EdgarFnArn: !GetAtt IngestEdgarFunction.Arn
-        FredFnArn: !GetAtt IngestFredFunction.Arn
-        GlueJobName: !Ref CurateJob
-      Policies:
-        - LambdaInvokePolicy: {FunctionName: !Ref IngestEdgarFunction}
-        - LambdaInvokePolicy: {FunctionName: !Ref IngestFredFunction}
-        - Statement:
-            - {Effect: Allow, Action: ["glue:StartJobRun", "glue:GetJobRun", "glue:GetJobRuns", "glue:BatchStopJobRun"], Resource: "*"}
-      Events:
-        Daily:
-          Type: Schedule
-          Properties: {Schedule: !Ref ScheduleExpression, Enabled: true}
-
 Outputs:
   LakeBucketName: {Value: !Ref LakeBucket}
-  StateMachineArn: {Value: !Ref PipelineStateMachine}
+  EdgarFunction: {Value: !Ref IngestEdgarFunction}
+  FredFunction: {Value: !Ref IngestFredFunction}
   AthenaWorkgroup: {Value: !Ref AthenaWorkgroup}

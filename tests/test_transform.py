@@ -3,8 +3,8 @@ import json
 import pathlib
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "glue"))
-from transform import flatten_companyfacts, flatten_fred, load_tag_mapping  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
+from transform import flatten_companyfacts, flatten_fred, load_tag_mapping, to_jsonl  # noqa: E402
 
 TAGS = load_tag_mapping((pathlib.Path(__file__).resolve().parents[1] / "config/tag_mapping.csv").read_text())
 TODAY = dt.date(2026, 12, 3)
@@ -69,3 +69,9 @@ def test_fred_drops_missing_dots():
     raw = json.dumps({"observations": [{"date": "2026-11-27", "value": "."}, {"date": "2026-11-28", "value": "4.05"}]})
     rows = flatten_fred(raw, "DGS10", "2026-12-03")
     assert rows == [{"series_id": "DGS10", "obs_date": "2026-11-28", "value": 4.05, "ingest_date": "2026-12-03"}]
+
+
+def test_to_jsonl_drops_partition_and_reject_columns():
+    rows = run(doc(NetIncomeLoss={"USD": [fact(5, "2026-01-01", "2026-03-31", "2026-04-30")]}))
+    line = json.loads(to_jsonl(rows).splitlines()[0])
+    assert "ingest_date" not in line and "reject_reason" not in line and line["metric"] == "net_income"

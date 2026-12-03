@@ -1,7 +1,8 @@
-"""Fetch SEC EDGAR XBRL 'companyfacts' for every company in the watchlist and
-store the response UNCHANGED in the raw zone of the data lake.
+"""Fetch SEC EDGAR XBRL 'companyfacts' for every company in the watchlist,
+store the response UNCHANGED in the raw zone, then clean + validate it and write
+the curated zone (valid rows, rejected rows) as JSON Lines.
 
-Idempotent: the S3 key contains the ingest date, so a re-run on the same day
+Idempotent: all S3 keys contain the ingest date, so a re-run on the same day
 overwrites the same objects instead of creating duplicates.
 """
 import csv
@@ -14,6 +15,8 @@ import urllib.error
 import urllib.request
 
 import boto3
+
+from transform import flatten_companyfacts, load_tag_mapping, to_jsonl
 
 s3 = boto3.client("s3")
 
@@ -49,10 +52,18 @@ def load_watchlist():
     return list(csv.DictReader(io.StringIO(body)))
 
 
+def load_tag_map():
+    body = s3.get_object(Bucket=BUCKET, Key="config/tag_mapping.csv")["Body"].read().decode("utf-8")
+    return load_tag_mapping(body)
+
+
 def handler(event, context):
     ingest_date = (event or {}).get("ingest_date") or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
     watchlist = load_watchlist()
+    tag_map = load_tag_map()
+    ticker_by_cik = {int(r["cik"]): r["ticker"] for r in watchlist}
     ok, failed = [], []
+    valid, rejects = [], []
 
     for row in watchlist:
         cik = int(row["cik"])
@@ -61,13 +72,22 @@ def handler(event, context):
             body = fetch(URL.format(cik=cik))
             json.loads(body)  # sanity check only; the stored object stays byte-identical
             s3.put_object(Bucket=BUCKET, Key=key, Body=body, ContentType="application/json")
+            rows = flatten_companyfacts(body.decode("utf-8"), ticker_by_cik, tag_map, ingest_date)
+            for r in rows:
+                (rejects if r["reject_reason"] else valid).append(r)
             ok.append(row["ticker"])
         except Exception as e:  # keep going, decide at the end
             failed.append({"ticker": row["ticker"], "error": f"{type(e).__name__}: {e}"})
         time.sleep(SLEEP_S)
 
+    # curated zone: one file per ingest_date (same key on re-run = overwrite = idempotent)
+    for table, rows, drop in (("fundamentals", valid, ("ingest_date", "reject_reason")),
+                              ("fundamentals_rejects", rejects, ("ingest_date",))):   # rejects keep their reason
+        s3.put_object(Bucket=BUCKET, Key=f"curated/{table}/ingest_date={ingest_date}/data.jsonl",
+                      Body=to_jsonl(rows, drop).encode("utf-8"), ContentType="application/x-ndjson")
+
     summary = {"source": "edgar", "ingest_date": ingest_date, "requested": len(watchlist),
-               "succeeded": len(ok), "failed": failed}
+               "succeeded": len(ok), "failed": failed, "valid_rows": len(valid), "rejected_rows": len(rejects)}
     print(json.dumps(summary))  # structured log line -> CloudWatch Logs
     s3.put_object(Bucket=BUCKET, Key=f"logs/runs/edgar/ingest_date={ingest_date}/summary.json",
                   Body=json.dumps(summary).encode(), ContentType="application/json")

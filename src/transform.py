@@ -1,5 +1,6 @@
-"""Pure-Python cleaning / validation logic (no Spark, no AWS) so it can be
-unit-tested locally. The Glue job only wires these functions into Spark."""
+"""Pure-Python cleaning / validation logic (no AWS) so it can be unit-tested
+locally. The two ingest Lambdas call these functions and write the result to
+the curated zone as JSON Lines."""
 import csv
 import datetime as dt
 import io
@@ -104,3 +105,9 @@ def flatten_fred(raw_text, series_id, ingest_date):
         rows.append({"series_id": series_id, "obs_date": o["date"], "value": float(v),
                      "ingest_date": ingest_date})
     return rows
+
+
+def to_jsonl(rows, drop=("ingest_date", "reject_reason")):
+    """Rows -> JSON Lines text for the curated zone. `ingest_date` is the S3
+    partition (not a column) and `reject_reason` is only kept for rejects."""
+    return "".join(json.dumps({k: v for k, v in r.items() if k not in drop}) + "\n" for r in rows)
