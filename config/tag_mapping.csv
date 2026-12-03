@@ -1,0 +1,8 @@
+metric,tag,priority,unit,kind
+revenue,RevenueFromContractWithCustomerExcludingAssessedTax,1,USD,flow
+revenue,Revenues,2,USD,flow
+revenue,SalesRevenueNet,3,USD,flow
+net_income,NetIncomeLoss,1,USD,flow
+total_assets,Assets,1,USD,instant
+operating_cash_flow,NetCashProvidedByUsedInOperatingActivities,1,USD,flow
+eps_diluted,EarningsPerShareDiluted,1,USD/shares,flow

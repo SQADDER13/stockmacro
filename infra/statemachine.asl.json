@@ -1,0 +1,24 @@
+{
+  "Comment": "Daily stock-macro pipeline: ingest EDGAR + FRED in parallel, then curate with Glue",
+  "StartAt": "Ingest",
+  "States": {
+    "Ingest": {
+      "Type": "Parallel",
+      "Branches": [
+        {"StartAt": "Edgar", "States": {"Edgar": {"Type": "Task", "Resource": "arn:aws:states:::lambda:invoke",
+          "Parameters": {"FunctionName": "${EdgarFnArn}", "Payload": {}}, "OutputPath": "$.Payload",
+          "Retry": [{"ErrorEquals": ["States.ALL"], "IntervalSeconds": 60, "MaxAttempts": 2, "BackoffRate": 2}], "End": true}}},
+        {"StartAt": "Fred", "States": {"Fred": {"Type": "Task", "Resource": "arn:aws:states:::lambda:invoke",
+          "Parameters": {"FunctionName": "${FredFnArn}", "Payload": {}}, "OutputPath": "$.Payload",
+          "Retry": [{"ErrorEquals": ["States.ALL"], "IntervalSeconds": 60, "MaxAttempts": 2, "BackoffRate": 2}], "End": true}}}
+      ],
+      "Next": "Curate"
+    },
+    "Curate": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {"JobName": "${GlueJobName}", "Arguments": {"--ingest_date.$": "$[0].ingest_date"}},
+      "End": true
+    }
+  }
+}
