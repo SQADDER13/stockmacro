@@ -8,8 +8,8 @@ EventBridge (daily 06:00 UTC)
         |-- Lambda ingest_fred  --/
         -> Glue job curate (clean, validate, dedupe)
              -> S3 curated (Parquet: fundamentals, fundamentals_rejects, macro)
-                  -> Athena (views, SQL join EDGAR x FRED) -> QuickSight
-Security / ops: IAM least privilege, KMS-encrypted bucket, FRED key in Secrets Manager, CloudWatch alarms -> SNS, AWS Budgets
+                  -> Athena (views, SQL join EDGAR x FRED, KPI queries)
+Security / ops: IAM least privilege, encrypted private bucket (SSE-S3), FRED key in Secrets Manager
 ```
 
 ## Design decisions
@@ -26,10 +26,10 @@ Security / ops: IAM least privilege, KMS-encrypted bucket, FRED key in Secrets M
 - *Fresh*: schedule + retries; freshness KPI measured from the data itself.
 - *Trustworthy*: validation rules, rejects table, correctness KPI, immutable raw zone.
 - *Integrated*: `company_quarter_macro` joins EDGAR and FRED in SQL on calendar quarter.
-- *Cheap*: see below; QuickSight is about 90 % of the bill.
+- *Cheap*: see below; no always-on component, everything is pay per use.
 
 ## Costs (AWS Pricing Calculator, eu-central-1)
-Estimate: upfront 0.00 USD, **26.38 USD / month**, 316.56 USD / 12 months. Screenshots: `docs/img/`.
+Estimate to be confirmed in the calculator (replace screenshots in `docs/img/`): about **2.8 USD / month**.
 
 | Service | Monthly (USD) | Assumption |
 |---|---|---|
@@ -37,8 +37,9 @@ Estimate: upfront 0.00 USD, **26.38 USD / month**, 316.56 USD / 12 months. Scree
 | S3 | 0.02 | 1 GB Standard |
 | Glue | 0.88 | 2 DPU, 2 min/day |
 | Athena | 1.48 | 10 queries/day, ~1 GB scanned each |
-| QuickSight | 24.00 | 1 Author, month-to-month |
-| **Total shown** | **26.38** | KMS, Secrets Manager, CloudWatch, Step Functions are small and not in the screenshot |
+| Secrets Manager | 0.40 | 1 secret |
+| Step Functions, CloudWatch logs | ~0.00 | Free tier |
+| **Total** | **~2.78** | |
 
-Control: AWS Budgets alarm at 29 USD (estimate + 10 %), Athena workgroup scan limit of 10 GB per query.
-> TODO before submitting: add the KMS key (~1 USD), Secrets Manager secret (~0.40 USD) and CloudWatch alarms (3 x 0.10 USD) to the calculator, otherwise the "estimate +10 %" KPI can fail on the first bill.
+Control: Athena workgroup scan limit of 10 GB per query. No dashboard service is used: results are shown through Athena queries.
+> Deliberately left out to keep the pipeline simple: QuickSight (24 USD/month), KMS key, CloudWatch alarms/SNS, AWS Budgets. Failures are visible in the Step Functions execution history.

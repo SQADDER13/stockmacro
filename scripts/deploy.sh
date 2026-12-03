@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Usage: ./scripts/deploy.sh "Your Name you@example.com" you@example.com
+# Usage: ./scripts/deploy.sh "Your Name you@example.com"
 set -euo pipefail
 REGION=eu-central-1
 STACK=stockmacro
-UA="$1"; MAIL="$2"
+UA="$1"
 
 sam build --template infra/template.yaml
 sam deploy --stack-name $STACK --region $REGION --resolve-s3 --capabilities CAPABILITY_IAM \
-  --parameter-overrides SecUserAgent="$UA" AlertEmail="$MAIL"
+  --parameter-overrides SecUserAgent="$UA"
 
 BUCKET=$(aws cloudformation describe-stacks --stack-name $STACK --region $REGION \
   --query "Stacks[0].Outputs[?OutputKey=='LakeBucketName'].OutputValue" --output text)

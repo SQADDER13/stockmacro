@@ -5,7 +5,7 @@
 | 1 | **Freshness**: share of new filings in the curated table within 1 calendar day of the filing date | >= 95 % within 1 day | Daily schedule (own design). SEC publishes filings to the XBRL APIs shortly after dissemination: https://www.sec.gov/search-filings/edgar-application-programming-interfaces | `sql/kpi_queries.sql` #1: `filed` (from SEC) vs first `ingest_date` that contains the accession number. Backfill day excluded |
 | 2 | **Correctness**: invalid records in curated data | < 1 % | Own threshold, to be confirmed with the week-3 sample | `sql/kpi_queries.sql` #2: rows in `fundamentals_rejects` / (valid + rejected) per daily load; reasons broken down by rule |
 | 3 | **Reliability**: successful daily runs | >= 98 % | Component SLAs of Lambda, Glue, S3, Step Functions, Athena are 99.9 % or higher (check current numbers at https://aws.amazon.com/legal/service-level-agreements/); retries on top | CloudWatch `AWS/States` metrics `ExecutionsSucceeded` / `ExecutionsStarted` (command below) |
-| 4 | **Cost**: monthly AWS cost | <= estimate + 10 % (29 USD) | AWS Pricing Calculator estimate 26.38 USD | Cost Explorer (filter by tag or service) plus AWS Budgets alert |
+| 4 | **Cost**: monthly AWS cost | <= estimate + 10 % (about 3.1 USD) | AWS Pricing Calculator estimate about 2.78 USD | Cost Explorer (filter by service), checked manually |
 | 5 | *(business)* **Coverage**: companies with all 4 quarterly metrics for their latest quarter | >= 90 % | Tag inconsistency risk from the deck | `sql/kpi_queries.sql` last query |
 
 ```bash

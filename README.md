@@ -1,7 +1,7 @@
 # From SEC filings to one macro-aware dashboard
 
 Serverless AWS pipeline that combines **company fundamentals (SEC EDGAR)** with **macro indicators (FRED)**
-into one validated, SQL-queryable quarterly dataset and a QuickSight dashboard. Runs daily, region `eu-central-1`.
+into one validated, SQL-queryable quarterly dataset (Athena views). Runs daily, region `eu-central-1`.
 
 | Doc | Content |
 |---|---|
@@ -25,7 +25,7 @@ scripts/  deploy.sh
 ## Quick start
 ```bash
 aws secretsmanager create-secret --name stockmacro/fred-api-key --secret-string "<FRED_KEY>" --region eu-central-1
-./scripts/deploy.sh "Your Name you@example.com" you@example.com
+./scripts/deploy.sh "Your Name you@example.com"
 # run sql/ddl.sql (replace <BUCKET>) and sql/views.sql in the Athena workgroup stockmacro-wg
 aws stepfunctions start-execution --state-machine-arn <StateMachineArn> --region eu-central-1   # first run, then it is scheduled daily 06:00 UTC
 ```

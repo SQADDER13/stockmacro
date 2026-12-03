@@ -9,14 +9,14 @@
 | Curate | `glue/curate_job.py` | Spark job for one `ingest_date`; writes Parquet; dynamic partition overwrite = **idempotent** re-runs |
 | Integrate | `sql/views.sql` | `company_quarter_macro` joins EDGAR and FRED in Athena SQL |
 | Orchestrate | `infra/statemachine.asl.json` | Parallel ingest -> Glue; retries; scheduled by EventBridge |
-| Operate | `infra/template.yaml` | Alarms (failed, timed out, **missed run**), SNS e-mail, Budget |
+| Operate | `infra/template.yaml` | Infrastructure as code: bucket, Lambdas, Glue job, Athena workgroup, state machine, schedule |
 
 ## 5.2 Why this works beyond a single run
 - Scheduled daily (EventBridge), no manual step.
 - Idempotent: same-day re-run overwrites the same S3 keys and the same partition.
 - Append-only snapshots + `*_latest` views: history is kept, restatements and FRED revisions are handled.
 - Partition projection: tomorrow's partition is queryable automatically.
-- Failure handling: retries, alarms, and an alarm if the schedule stops firing.
+- Failure handling: retries in Step Functions; every execution and its status stay in the execution history.
 - Unit tests for every cleaning rule (`tests/test_transform.py`, 7 tests, all pass locally).
 
 ## 5.3 Cleaning decisions and limitations (be ready to explain)
@@ -33,7 +33,7 @@ See README quick start. Local test without AWS: `python -m pytest tests`.
 
 1. `aws stepfunctions list-executions --state-machine-arn <ARN> --max-items 10` -> table of daily executions (date, status)
 2. S3 listing showing several `ingest_date=` partitions: `aws s3 ls s3://<BUCKET>/curated/fundamentals/`
-3. KPI query outputs (freshness, correctness) and a screenshot of the QuickSight dashboard
+3. KPI query outputs (freshness, correctness) and a screenshot of the Athena result of the macro join
 4. One rejected-record example from `fundamentals_rejects` and what rule caught it
 
 ### Interpretation (write after you see the results)

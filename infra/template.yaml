@@ -5,21 +5,10 @@ Description: Stock fundamentals (SEC EDGAR) + macro (FRED) serverless data pipel
 Parameters:
   Project: {Type: String, Default: stockmacro}
   SecUserAgent: {Type: String, Description: "Contact string required by SEC, e.g. 'Jane Doe jane@example.com'"}
-  AlertEmail: {Type: String}
   FredSecretName: {Type: String, Default: stockmacro/fred-api-key}
   ScheduleExpression: {Type: String, Default: "cron(0 6 * * ? *)", Description: "UTC, daily 06:00"}
-  MonthlyBudgetUsd: {Type: Number, Default: 29}   # estimate 26.38 USD + 10 %
 
 Resources:
-  LakeKey:
-    Type: AWS::KMS::Key
-    Properties:
-      EnableKeyRotation: true
-      KeyPolicy:
-        Version: "2012-10-17"
-        Statement:
-          - {Sid: Admin, Effect: Allow, Principal: {AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root"}, Action: "kms:*", Resource: "*"}
-
   LakeBucket:
     Type: AWS::S3::Bucket
     Properties:
@@ -27,16 +16,10 @@ Resources:
       PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
       BucketEncryption:
         ServerSideEncryptionConfiguration:
-          - BucketKeyEnabled: true
-            ServerSideEncryptionByDefault: {SSEAlgorithm: "aws:kms", KMSMasterKeyID: !GetAtt LakeKey.Arn}
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
       LifecycleConfiguration:
         Rules:
           - {Id: ExpireAthenaResults, Status: Enabled, Prefix: athena-results/, ExpirationInDays: 7}
-
-  AlertTopic:
-    Type: AWS::SNS::Topic
-    Properties:
-      Subscription: [{Protocol: email, Endpoint: !Ref AlertEmail}]
 
   IngestEdgarFunction:
     Type: AWS::Serverless::Function
@@ -51,7 +34,6 @@ Resources:
       Policies:
         - Statement:
             - {Effect: Allow, Action: ["s3:GetObject", "s3:PutObject"], Resource: !Sub "${LakeBucket.Arn}/*"}
-            - {Effect: Allow, Action: ["kms:Decrypt", "kms:GenerateDataKey"], Resource: !GetAtt LakeKey.Arn}
 
   IngestFredFunction:
     Type: AWS::Serverless::Function
@@ -66,7 +48,6 @@ Resources:
       Policies:
         - Statement:
             - {Effect: Allow, Action: ["s3:PutObject"], Resource: !Sub "${LakeBucket.Arn}/*"}
-            - {Effect: Allow, Action: ["kms:Decrypt", "kms:GenerateDataKey"], Resource: !GetAtt LakeKey.Arn}
             - {Effect: Allow, Action: ["secretsmanager:GetSecretValue"], Resource: !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${FredSecretName}-*"}
 
   GlueRole:
@@ -83,7 +64,6 @@ Resources:
             Statement:
               - {Effect: Allow, Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], Resource: !Sub "${LakeBucket.Arn}/*"}
               - {Effect: Allow, Action: ["s3:ListBucket"], Resource: !GetAtt LakeBucket.Arn}
-              - {Effect: Allow, Action: ["kms:Decrypt", "kms:GenerateDataKey"], Resource: !GetAtt LakeKey.Arn}
 
   CurateJob:
     Type: AWS::Glue::Job
@@ -132,65 +112,6 @@ Resources:
         Daily:
           Type: Schedule
           Properties: {Schedule: !Ref ScheduleExpression, Enabled: true}
-
-  FailedRunsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmDescription: A daily pipeline execution failed
-      Namespace: AWS/States
-      MetricName: ExecutionsFailed
-      Dimensions: [{Name: StateMachineArn, Value: !Ref PipelineStateMachine}]
-      Statistic: Sum
-      Period: 3600
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions: [!Ref AlertTopic]
-
-  TimedOutRunsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmDescription: A daily pipeline execution timed out or was aborted
-      Namespace: AWS/States
-      MetricName: ExecutionsTimedOut
-      Dimensions: [{Name: StateMachineArn, Value: !Ref PipelineStateMachine}]
-      Statistic: Sum
-      Period: 3600
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions: [!Ref AlertTopic]
-
-  MissedRunAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmDescription: No pipeline execution started in the last 26 hours (schedule broken or disabled)
-      Namespace: AWS/States
-      MetricName: ExecutionsStarted
-      Dimensions: [{Name: StateMachineArn, Value: !Ref PipelineStateMachine}]
-      Statistic: Sum
-      Period: 93600
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
-      AlarmActions: [!Ref AlertTopic]
-
-  MonthlyBudget:
-    Type: AWS::Budgets::Budget
-    Properties:
-      Budget:
-        BudgetName: !Sub "${Project}-monthly"
-        BudgetType: COST
-        TimeUnit: MONTHLY
-        BudgetLimit: {Amount: !Ref MonthlyBudgetUsd, Unit: USD}
-      NotificationsWithSubscribers:
-        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 80, ThresholdType: PERCENTAGE}
-          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
-        - Notification: {NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100, ThresholdType: PERCENTAGE}
-          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
 
 Outputs:
   LakeBucketName: {Value: !Ref LakeBucket}
