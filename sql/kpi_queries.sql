@@ -12,10 +12,11 @@ FROM first_seen, backfill
 WHERE first_ingest > backfill.d;
 
 -- KPI 2: Correctness. Share of invalid records per daily load (target < 1 %).
-SELECT r.ingest_date, r.rejected, v.valid,
-       round(100.0 * r.rejected / (r.rejected + v.valid), 3) AS invalid_pct
-FROM (SELECT ingest_date, count(*) AS rejected FROM stockmacro.fundamentals_rejects GROUP BY 1) r
-JOIN (SELECT ingest_date, count(*) AS valid    FROM stockmacro.fundamentals         GROUP BY 1) v
+-- LEFT JOIN from the valid rows, so days with zero rejects show 0 % instead of disappearing.
+SELECT v.ingest_date, coalesce(r.rejected, 0) AS rejected, v.valid,
+       round(100.0 * coalesce(r.rejected, 0) / (coalesce(r.rejected, 0) + v.valid), 3) AS invalid_pct
+FROM (SELECT ingest_date, count(*) AS valid FROM stockmacro.fundamentals GROUP BY 1) v
+LEFT JOIN (SELECT ingest_date, count(*) AS rejected FROM stockmacro.fundamentals_rejects GROUP BY 1) r
   ON r.ingest_date = v.ingest_date
 ORDER BY 1 DESC;
 
