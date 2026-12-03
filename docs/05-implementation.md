@@ -27,15 +27,38 @@
 ## 5.4 Deployment
 See README quick start. Local test without AWS: `python -m pytest tests`.
 
-## 5.5 Execution evidence (fill in with REAL output, do not invent)
-> Run the pipeline for at least 5 consecutive days (or trigger it manually on different dates) and paste:
+## 5.5 Execution evidence
 
-1. CloudWatch `Invocations`/`Errors` per day (command in `04-kpis.md`) or `aws s3 ls s3://<BUCKET>/logs/runs/ --recursive` -> one summary file per daily run
-2. S3 listing showing several `ingest_date=` partitions: `aws s3 ls s3://<BUCKET>/curated/fundamentals/`
-3. KPI query outputs (freshness, correctness) and a screenshot of the Athena result of the macro join
-4. One rejected-record example from `fundamentals_rejects` and what rule caught it
+Deployed in the AWS Academy Learner Lab, region us-east-1, stack `stockmacro`. Lake bucket: `stockmacro-lake-076625553389-us-east-1`.
 
-### Interpretation (write after you see the results)
-- Which companies/metrics had missing tags? What did the tag mapping change?
-- What was the observed invalid-record rate vs the 1 % target?
-- What does the macro join show (e.g. net margin vs fed funds rate over quarters)?
+### Run 1 (manual, 2026-12-03)
+Both functions invoked by hand after deployment (the daily schedule takes over from 2026-12-04, 06:00 UTC).
+
+| Function | Result |
+|---|---|
+| `stockmacro-ingest-fred` | 5/5 series succeeded, 2,292 curated rows |
+| `stockmacro-ingest-edgar` | 30/30 companies succeeded, 5,367 valid rows, 0 rejected rows |
+
+Curated zone after run 1 (`aws s3 ls s3://<BUCKET>/curated/ --recursive`):
+
+```
+2026-12-03 21:50:47    1671240 curated/fundamentals/ingest_date=2026-12-03/data.jsonl
+2026-12-03 21:50:47          0 curated/fundamentals_rejects/ingest_date=2026-12-03/data.jsonl
+2026-12-03 21:50:16     147492 curated/macro/ingest_date=2026-12-03/data.jsonl
+```
+
+KPI queries (`sql/kpi_queries.sql`, run with `scripts/run_sql.py`):
+
+| KPI | Result after run 1 |
+|---|---|
+| Freshness | 0 new filings so far: it can only count filings that first appear after the first load, so it fills in from day 2 |
+| Correctness | 0 invalid of 5,367 = 0.0 % (target < 1 %) |
+| Coverage | 26 of 30 companies = 86.7 % (target >= 90 %), see interpretation |
+
+### Runs on later days
+> TODO: after 5 or more days, add a table of daily runs here (date, both functions OK, valid/rejected rows) from the CloudWatch metrics (command in `04-kpis.md`) and `logs/runs/*/summary.json`, plus the schedule test result (did the 06:00 UTC run start without anyone opening the lab?).
+
+### Interpretation
+- **Correctness:** no record was rejected. The validation rules exist and are proven by unit tests (wrong unit, future period, negative assets, ...), but the live SEC data produced no violations in this sample. The measured invalid rate is 0.0 %, well below the 1 % target. The 1 % target was a placeholder and can now be replaced by the measured value as its basis.
+- **Coverage:** 26 of 30 companies have all four quarterly metrics for their latest quarter, below the 90 % target. The cause of the 4 missing companies has not been analysed yet. Likely causes: fiscal year-end quarters (Q4 flows are not reported in a 10-Q, see 5.3) or companies that report revenue under tags that are not in `tag_mapping.csv` (for example banks). Possible fix: extend the tag mapping.
+- **Macro join:** TODO, add one result of `company_quarter_macro` (for example net margin against the fed funds rate) once the screenshot is taken.

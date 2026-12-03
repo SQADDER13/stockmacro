@@ -22,4 +22,4 @@ Daily success rate = 1 - Errors / Invocations (a day counts as successful only i
 ## Notes you must be able to defend
 - `filed` has **day** granularity, so "under 24 h" is measured as "<= 1 calendar day". A filing made after the 06:00 UTC run is picked up the next morning.
 - The deck says "90 days" for reliability, but the project lasts 6 weeks: report the observed window (e.g. 14-30 runs) and say so.
-- The 1 % correctness target is a placeholder until the real rate is measured; then replace the basis with the measured value.
+- The 1 % correctness target was a placeholder. First measured value: 0.0 % (0 of 5,367, run 1). The coverage target of 90 % was not met in run 1 (86.7 %), see `05-implementation.md`.
