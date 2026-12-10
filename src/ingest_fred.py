@@ -18,7 +18,7 @@ secrets = boto3.client("secretsmanager")
 
 BUCKET = os.environ["LAKE_BUCKET"]
 SECRET_NAME = os.environ["FRED_SECRET_NAME"]
-SERIES = [s.strip() for s in os.environ.get("FRED_SERIES", "FEDFUNDS,CPIAUCSL,UNRATE,GDPC1,DGS10").split(",")]
+SERIES = [s.strip() for s in os.environ.get("FRED_SERIES", "FEDFUNDS,CPIAUCSL,UNRATE,GDPC1,DGS10,DGS2,T10Y2Y").split(",")]
 OBS_START = os.environ.get("OBSERVATION_START", "2019-01-01")
 BASE = "https://api.stlouisfed.org/fred/series/observations"
 RETRY_STATUS = {429, 500, 502, 503, 504}
@@ -73,6 +73,6 @@ def handler(event, context):
     print(json.dumps(summary))
     s3.put_object(Bucket=BUCKET, Key=f"logs/runs/fred/ingest_date={ingest_date}/summary.json",
                   Body=json.dumps(summary).encode(), ContentType="application/json")
-    if failed:  # only 5 series, every one matters for the macro join
+    if failed:  # only 7 series, every one matters for the macro join
         raise RuntimeError(f"FRED ingest failed for {[f['series_id'] for f in failed]}")
     return summary

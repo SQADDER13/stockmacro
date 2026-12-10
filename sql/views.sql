@@ -25,7 +25,9 @@ SELECT date_trunc('quarter', obs_date) AS quarter_start,
        max(IF(series_id = 'CPIAUCSL', q_value)) AS cpi_index,
        max(IF(series_id = 'UNRATE',   q_value)) AS unemployment_rate,
        max(IF(series_id = 'GDPC1',    q_value)) AS real_gdp,
-       max(IF(series_id = 'DGS10',    q_value)) AS treasury_10y
+       max(IF(series_id = 'DGS10',    q_value)) AS treasury_10y,
+       max(IF(series_id = 'DGS2',     q_value)) AS treasury_2y,
+       max(IF(series_id = 'T10Y2Y',   q_value)) AS yield_spread_10y_2y
 FROM (
   SELECT series_id, date_trunc('quarter', obs_date) AS q, avg(value) AS q_value, min(obs_date) AS obs_date
   FROM stockmacro.macro_latest GROUP BY 1, 2)
@@ -47,5 +49,5 @@ WITH q AS (
     AND (period_start IS NULL OR period_days BETWEEN 80 AND 100) -- quarterly durations or balance-sheet instants
   GROUP BY 1, 2, 3, 4)
 SELECT q.*, round(100.0 * net_income / NULLIF(revenue, 0), 2) AS net_margin_pct,
-       m.fed_funds_rate, m.cpi_index, m.unemployment_rate, m.real_gdp, m.treasury_10y
+       m.fed_funds_rate, m.cpi_index, m.unemployment_rate, m.real_gdp, m.treasury_10y, m.treasury_2y, m.yield_spread_10y_2y
 FROM q LEFT JOIN stockmacro.macro_quarterly m ON m.quarter_start = q.quarter_start;

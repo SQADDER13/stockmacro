@@ -64,6 +64,6 @@ def test_edgar_and_fred_handlers_write_raw_and_curated():
         {"date": "2026-11-01", "value": "4.1"}, {"date": "2026-11-02", "value": "."}]}).encode()
     summary = fred.handler({"ingest_date": "2026-12-03"}, None)
     assert all("realtime_start=2026-12-03" in u for u in urls)   # backfill asks FRED for that day's vintage
-    assert summary["rows"] == 5                                  # 1 valid row per series, '.' dropped
+    assert summary["rows"] == len(fred.SERIES)                                  # 1 valid row per series, '.' dropped
     macro = [json.loads(l) for l in s3.objects["curated/macro/ingest_date=2026-12-03/data.jsonl"].splitlines()]
     assert {m["series_id"] for m in macro} == set(fred.SERIES) and all(m["value"] == 4.1 for m in macro)

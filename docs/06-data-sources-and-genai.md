@@ -5,7 +5,7 @@
 | Provides | Company fundamentals | Macro series |
 | Endpoint | `https://data.sec.gov/api/xbrl/companyfacts/CIK##########.json` | `https://api.stlouisfed.org/fred/series/observations` |
 | Access | Free, no key, descriptive User-Agent with contact e-mail | Free API key (stored in Secrets Manager) |
-| Usage | ~30 calls/day, ~5 req/s | 5 calls/day |
+| Usage | ~30 calls/day, ~5 req/s | 7 calls/day (5 until 2026-12-09) |
 | Terms | Fair access limit 10 req/s: https://www.sec.gov/os/accessing-edgar-data | Check per-series copyright notes, internal use only: https://fred.stlouisfed.org/docs/api/fred/ |
 
 Second source type: `config/watchlist.csv` and `config/tag_mapping.csv` (reference data uploaded to S3).

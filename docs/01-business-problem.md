@@ -11,5 +11,5 @@ context of* the macro environment (rates, inflation, unemployment, growth, yield
 | Latency | Days after a filing | New filings in the curated table the next day |
 | Audit | None | Raw data stored unchanged, every daily load logged |
 
-**Scope:** about 30 US-listed companies, 5 metrics, 5 macro series (`FEDFUNDS`, `CPIAUCSL`, `UNRATE`, `GDPC1`, `DGS10`).
+**Scope:** about 30 US-listed companies, 5 metrics, 7 macro series: `FEDFUNDS`, `CPIAUCSL`, `UNRATE`, `GDPC1`, `DGS10`, and since 2026-12-10 two further daily Treasury series, `DGS2` (2-year yield) and `T10Y2Y` (10-year minus 2-year spread), added so the macro side also changes every business day.
 **Out of scope:** intraday prices, valuation models, non-US issuers.

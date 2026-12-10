@@ -4,7 +4,7 @@
 | Step | File | What it does |
 |---|---|---|
 | Ingest EDGAR | `src/ingest_edgar.py` | Reads `watchlist.csv`, one call per company (`companyfacts`), ~5 req/s (SEC limit 10), User-Agent with contact, exponential backoff on 429/5xx, stores response **unchanged** at `raw/edgar/companyfacts/cik=.../ingest_date=YYYY-MM-DD/`. Fails the run only if more than 20 % of companies fail |
-| Ingest FRED | `src/ingest_fred.py` | 5 series, API key from Secrets Manager (never logged), raw JSON to `raw/fred/series_id=.../ingest_date=.../`; fails the run if any series fails |
+| Ingest FRED | `src/ingest_fred.py` | 7 series (5 at the start, `DGS2` and `T10Y2Y` added on 2026-12-10), API key from Secrets Manager (never logged), raw JSON to `raw/fred/series_id=.../ingest_date=.../`; fails the run if any series fails |
 | Clean + validate | `src/transform.py` | XBRL tag mapping with priority (e.g. `RevenueFromContract...` over legacy `Revenues`), keep 10-Q/10-K only, unit check, rules (missing value, period end before start, future period, negative assets/revenue, missing filing reference), de-duplicate restatements (latest filing wins), FRED `.` dropped. Called by both Lambdas right after the raw file is stored |
 | Curate | `src/ingest_edgar.py`, `src/ingest_fred.py` | Writes JSON Lines to `curated/fundamentals/`, `curated/fundamentals_rejects/`, `curated/macro/`, one file per `ingest_date` => same key on re-run = **idempotent** |
 | Integrate | `sql/views.sql` | `company_quarter_macro` joins EDGAR and FRED in Athena SQL (tables in the Glue Data Catalog) |
@@ -83,10 +83,57 @@ A backfill is a point-in-time replay, not a copy of today's data under an old la
 
 What this means for the KPIs: replayed days show how the data would have grown day by day (new filings, new FRED observations), which demonstrates the daily append-only design and the `*_latest` views. They do **not** measure the real pipeline: in a replay a filing appears on the day it was filed, so freshness is trivially 0 days. Freshness is therefore evaluated only on real runs (`trigger` = `schedule` or `manual`), and replayed days are labelled as such in this document.
 
-### Runs on later days
-> TODO: after 5 or more days, add a table of daily runs here (date, both functions OK, valid/rejected rows) from the CloudWatch metrics (command in `04-kpis.md`) and `logs/runs/*/summary.json`, plus the schedule test result (did the 06:00 UTC run start without anyone opening the lab?).
+### Daily runs, 2026-12-03 to 2026-12-10
+Source: Lambda return values and the run summaries; row counts from `stockmacro.fundamentals` (EDGAR) and the FRED summary.
+
+| ingest_date | How produced | FRED rows | EDGAR valid rows | Distinct filings | Rejected |
+|---|---|---|---|---|---|
+| 2026-12-03 | manual (first run; the `trigger` field did not exist yet) | 2,292 | 5,367 | 781 | 0 |
+| 2026-12-04 | manual at ~08:45 UTC, then rewritten by the scheduled test at 08:50 UTC | 2,292 | 5,367 | 781 | 0 |
+| 2026-12-05 | backfill (replay) | 2,294 | 5,367 | 781 | 0 |
+| 2026-12-06 | backfill (replay) | 2,294 | 5,367 | 781 | 0 |
+| 2026-12-07 | backfill (replay) | 2,295 | 5,367 | 781 | 0 |
+| 2026-12-08 | backfill (replay) | 2,296 | 5,367 | 781 | 0 |
+| 2026-12-09 | backfill (replay) | 2,297 | 5,375 | 782 | 0 |
+| 2026-12-10 | manual | 2,297 | 5,375 | 782 | 0 |
+
+All runs succeeded: 30 of 30 companies and 5 of 5 FRED series every time.
+
+Scheduled attempts (EventBridge) and their outcome, from CloudWatch `Errors` (3 = one attempt plus two automatic retries):
+
+| Scheduled attempt (UTC) | Lab session | Outcome |
+|---|---|---|
+| 2026-12-04 06:00 | closed | failed (3 errors per function, no logs, no data) |
+| 2026-12-04 08:50 | open (test, rule set to that minute) | succeeded |
+| 2026-12-04 11:03 | deliberately closed (test) | failed |
+| 2026-12-04 17:00 | closed | failed |
+| 2026-12-05 to 2026-12-09, 17:00 | closed | failed (one attempt per day) |
+
+### Added series (2026-12-10)
+Because only `DGS10` changed daily, two more daily FRED series were added: `DGS2` (2-year Treasury yield) and `T10Y2Y` (10-year minus 2-year spread, a common recession indicator). It needed no code change beyond the default list: the `FRED_SERIES` environment variable of `ingest_fred` and two columns in `macro_quarterly` / `company_quarter_macro`. The series exist in the partitions from 2026-12-05 onwards (the 12-03 and 12-04 partitions were produced by the real early runs and left untouched; `macro_latest` takes the latest snapshot per series and date, so the join is not affected). The row counts in the daily-runs table above refer to the original 5 series.
+
+TODO: after the re-run, add the FRED row counts per day with 7 series.
 
 ### Interpretation
-- **Correctness:** no record was rejected. The validation rules exist and are proven by unit tests (wrong unit, future period, negative assets, ...), but the live SEC data produced no violations in this sample. The measured invalid rate is 0.0 %, well below the 1 % target. The 1 % target was a placeholder and can now be replaced by the measured value as its basis.
-- **Coverage:** 26 of 30 companies have all four quarterly metrics for their latest quarter, below the 90 % target. The cause of the 4 missing companies has not been analysed yet. Likely causes: fiscal year-end quarters (Q4 flows are not reported in a 10-Q, see 5.3) or companies that report revenue under tags that are not in `tag_mapping.csv` (for example banks). Possible fix: extend the tag mapping.
-- **Macro join:** TODO, add one result of `company_quarter_macro` (for example net margin against the fed funds rate) once the screenshot is taken.
+- **The data changes over time, as expected for these sources.** FRED rows grow from 2,292 to 2,297: `DGS10` (10-year yield) gets a new value on most weekdays, while the other series are monthly or quarterly. The increments are consistent with weekday publishing: +2 on Saturday 12-05 (values for Thursday and Friday published with a delay), no change on Sunday, +1 on Monday, +1 on Tuesday, +1 on Wednesday, none yet on Thursday. EDGAR stays at 781 filings until 12-08 and gains 1 filing (+8 facts) in the 12-09 snapshot, as companies file only a few times a year. The filing is NVIDIA's 10-Q (accession 0001045810-26-000101), filed 2026-12-09.
+- **Correctness:** 0 rejected rows of 5,375 on every day, 0.0 % against the 1 % target. The validation rules exist and are proven by unit tests, but the live data produced no violations. The 1 % target was a placeholder; the measured value is 0.0 %.
+- **Freshness:** the KPI query reports 1 new filing, 0 days lag, 100 % within 1 day. This number is an artefact of the replay and must not be presented as a result: in a replay a filing appears on the day it was filed, so the lag is 0 by construction. On real runs the first snapshot containing the filing is the manual run of 12-10, and the filing date is 12-09, so the real lag is **1 day**, within the target of <= 1 calendar day. This is a sample of one filing, so it shows that the measurement works, not a statistically meaningful rate. It also shows what the lab limitation costs: with a daily schedule that really runs, the lag could be shorter than the time between lab sessions.
+- **Reliability:** 1 of 9 scheduled attempts succeeded. All 8 failures happened with no lab session open (confirmed by a controlled test and by other students). Every run executed with a session open succeeded, 100 % of the manual, backfill and scheduled runs in the table above. In an ordinary AWS account the same template runs without a session, so the raw figure reflects the lab, not the design.
+- **Coverage:** 26 of 30 companies (86.7 %) have all four quarterly metrics for their latest quarter, below the 90 % target. A diagnostic query on `company_quarter_macro` (companies where any metric of the latest quarter is NULL) identified the four, and two causes:
+  - **Fiscal Q4 (3 companies):** Apple (latest period 2026-09-26), Visa (2026-09-30) and Disney (2026-10-03). Their latest period is a fiscal year-end; a 10-Q does not report Q4 flows (they are inside the annual 10-K figure), so only total assets exists for that date, see 5.3.
+  - **Tag mapping gap (1 company):** JPMorgan: net income, EPS and total assets exist but revenue is missing, because banks report revenue under tags that are not in `config/tag_mapping.csv`.
+  Possible fixes, not done because of time: derive Q4 as the annual value minus the 9-month year-to-date value, and add the bank revenue tags to the mapping. The KPI is reported as measured (86.7 %) instead of being redefined to pass.
+- **Macro join:** `company_quarter_macro` returns one row per company and quarter with the macro context of the same calendar quarter. Example, Apple, 8 quarters up to the latest:
+
+  | period_end | revenue | net_income | net margin % | fed funds % | 10y yield % |
+  |---|---|---|---|---|---|
+  | 2026-09-26 | NULL | NULL | NULL | 3.67 | 4.76 |
+  | 2026-06-27 | 109.4 bn | 29.8 bn | 27.23 | 3.63 | 4.42 |
+  | 2026-03-28 | 111.2 bn | 29.6 bn | 26.60 | 3.64 | 4.20 |
+  | 2025-12-27 | 143.8 bn | 42.1 bn | 29.28 | 3.90 | 4.10 |
+  | 2025-09-27 | NULL | NULL | NULL | 4.29 | 4.26 |
+  | 2025-06-28 | 94.0 bn | 23.4 bn | 24.92 | 4.33 | 4.36 |
+  | 2025-03-29 | 95.4 bn | 24.8 bn | 25.99 | 4.33 | 4.45 |
+  | 2024-12-28 | 124.3 bn | 36.3 bn | 29.23 | 4.65 | 4.28 |
+
+  Reading: over these 8 quarters Apple's net margin stays in a band of about 25 to 29 %, while the fed funds rate falls from about 4.65 % to about 3.6 %. No clear relationship can be claimed from 8 data points. The visible pattern is seasonal: the December (holiday) quarters have the highest margins (29.2 and 29.3 %). The NULL rows are the fiscal Q4 limitation described above.
