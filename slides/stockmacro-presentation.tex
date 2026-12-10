@@ -1,0 +1,397 @@
+% StockMacro final presentation, academic style (matches the TDK HTML deck)
+% Compile with pdfLaTeX (Overleaf default). No extra font files needed.
+\documentclass[aspectratio=169,11pt,t]{beamer}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{booktabs,array,colortbl,tikz,ragged2e}
+\usepackage[most]{tcolorbox}
+\usetikzlibrary{arrows.meta,positioning}
+\usefonttheme{serif}
+
+% ---------------- Palette (same tokens as the HTML deck) ----------------
+\definecolor{ink}{HTML}{1A1A1A}
+\definecolor{muted}{HTML}{555555}
+\definecolor{accent}{HTML}{7A1F2B}   % deep burgundy
+\definecolor{rule}{HTML}{CFC8BB}
+\definecolor{paper}{HTML}{FBF9F4}
+\definecolor{boxbg}{HTML}{F1ECE1}
+\definecolor{okgreen}{HTML}{009E73}
+\definecolor{warnorange}{HTML}{D55E00}
+
+\setbeamercolor{normal text}{fg=ink}
+\setbeamercolor{structure}{fg=ink}
+\setbeamercolor{alerted text}{fg=accent}
+\setbeamercolor{background canvas}{bg=paper}
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=10mm, text margin right=10mm}
+
+% Sizes mapped from the 1280x720 px HTML stage onto the 160x90 mm frame
+\newcommand{\bodysize}{\fontsize{8.6}{11.9}\selectfont}   % 25 px
+\newcommand{\cardsize}{\fontsize{7.8}{10.6}\selectfont}   % 22 px
+\newcommand{\smallsize}{\fontsize{6.7}{8.8}\selectfont}   % 19 px
+\newcommand{\srcsize}{\fontsize{5.6}{7}\selectfont}       % 16 px
+\setbeamerfont{normal text}{size=\bodysize}
+\AtBeginDocument{\bodysize}
+
+% Lists: plain bullets, justified like the HTML deck
+\setbeamertemplate{itemize items}{\raisebox{0.15ex}{\tiny$\bullet$}}
+\setbeamertemplate{itemize item}{\textbullet}
+\setbeamertemplate{enumerate items}[default]
+\setbeamercolor{item}{fg=ink}
+\setbeamercolor{enumerate item}{fg=ink}
+\setlength{\leftmargini}{1.4em}
+\newenvironment{blist}{\begin{itemize}\justifying\setlength\itemsep{2.2pt}}{\end{itemize}}
+\newenvironment{nlist}{\begin{enumerate}\justifying\setlength\itemsep{2.2pt}}{\end{enumerate}}
+
+% ---------------- Title (burgundy, rule underneath) ----------------
+\setbeamertemplate{frametitle}{%
+  \vskip2mm
+  {\fontsize{13.2}{15.5}\selectfont\bfseries\color{accent}\insertframetitle\par}%
+  \vskip1.4mm{\color{rule}\hrule height 0.25mm}\vskip2mm}
+
+% ---------------- Footline: "n / N" muted, bottom right ----------------
+\setbeamertemplate{footline}{%
+  \hfill{\fontsize{6.3}{7}\selectfont\color{muted}\insertframenumber\ / \inserttotalframenumber}%
+  \hspace*{5mm}\vskip3.5mm}
+
+% ---------------- Building blocks ----------------
+% .box: shaded panel with a burgundy left edge
+\newtcolorbox{shadebox}[1][]{enhanced, sharp corners, colback=boxbg, colframe=boxbg,
+  boxrule=0pt, borderline west={0.6mm}{0pt}{accent},
+  left=2.8mm, right=2.8mm, top=1.8mm, bottom=1.8mm, boxsep=0pt,
+  fontupper=\cardsize, before upper={\justifying}, #1}
+% .card: white panel with a thin ink border
+\newtcolorbox{wcard}[1][]{enhanced, sharp corners, colback=white, colframe=ink,
+  boxrule=0.45pt, left=2.6mm, right=2.6mm, top=2mm, bottom=2mm, boxsep=0pt,
+  fontupper=\cardsize, before upper={\justifying}, #1}
+\newcommand{\hthree}[1]{{\fontsize{9}{11}\selectfont\bfseries\color{accent}#1\par}\vskip1.2mm}
+\newcommand{\hplain}[1]{{\fontsize{9}{11}\selectfont\bfseries #1\par}\vskip0.8mm}
+\newcommand{\src}[1]{{\srcsize\itshape\color{muted}#1\par}}
+\newcommand{\hl}[1]{\leavevmode{\color{accent}\bfseries #1}}
+\newcommand{\bignum}[1]{{\fontsize{15.5}{17}\selectfont\bfseries\color{accent}#1\par}\vskip0.8mm}
+\newcommand{\ok}{\leavevmode{\color{okgreen}\bfseries met}}
+\newcommand{\no}{\leavevmode{\color{warnorange}\bfseries not met}}
+
+% Tables: ink rule under header, light rules between rows
+\setlength{\aboverulesep}{0pt}\setlength{\belowrulesep}{0pt}
+\newcommand{\hrow}{\arrayrulecolor{ink}\specialrule{0.5pt}{0pt}{0pt}}
+\newcommand{\lrow}{\arrayrulecolor{rule}\specialrule{0.3pt}{0pt}{0pt}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+
+% Flow steps (.step) for the architecture
+\tikzset{
+  stp/.style={draw=ink, line width=0.45pt, fill=white, align=center,
+    inner sep=1mm, minimum height=8mm, text width=21mm, font=\smallsize},
+  ar/.style={-{Stealth[length=1.8mm]}, line width=0.8pt, accent},
+}
+\newcommand{\st}[2]{{\fontsize{7.6}{9}\selectfont\bfseries\color{accent}#1}\\#2}
+
+% Bar chart in the style of the HTML title slide (white panel, burgundy bars)
+% #1 = list of {x-label/value/bar-label}, #2 = scale (mm per unit), #3 = baseline height (mm)
+\newcommand{\barchart}[3]{%
+  \begin{tikzpicture}[x=1mm,y=1mm]
+    \fill[white] (0,0) rectangle (46,33);
+    \draw[rule, line width=0.3pt] (0,0) rectangle (46,33);
+    \foreach \lab/\val/\txt [count=\i] in {#1}{
+      \pgfmathsetmacro{\xx}{-8+\i*13.5}
+      \pgfmathsetmacro{\hh}{\val*#2}
+      \fill[accent] (\xx,#3) rectangle ++(9.5,\hh);
+      \pgfmathsetmacro{\ty}{\val>=0 ? #3+\hh+2 : #3+\hh-2}
+      \node[font=\fontsize{6.2}{7}\selectfont\bfseries, text=accent] at (\xx+4.75,\ty) {\txt};
+      \node[font=\fontsize{5.8}{7}\selectfont, text=muted] at (\xx+4.75,3) {\lab};
+    }
+    \draw[ink, line width=0.35pt] (3,#3) -- (45,#3);
+  \end{tikzpicture}}
+
+\title{StockMacro}
+
+\begin{document}
+
+% =====================================================================
+\begin{frame}[plain]
+\vspace*{9mm}
+{\fontsize{16.5}{19.5}\selectfont\bfseries\color{accent}\justifying
+StockMacro: SEC filings, macro data and prices in one SQL view\par}
+\vskip5mm
+\begin{columns}[c,onlytextwidth]
+\column{0.58\textwidth}
+{\color{rule}\hrule height 0.25mm}\vskip3.5mm
+{\fontsize{9.4}{13}\selectfont\itshape
+``One query now answers how a company performed in the context of rates, inflation and the market's reaction.''\par}
+\vskip6mm
+{\fontsize{7.8}{11.5}\selectfont\color{muted}
+Domonkos Csontos \textperiodcentered\ K8C31E\\
+Large-Scale Data Architectures \textperiodcentered\ Final project\\
+14 December 2026\par}
+\column{0.38\textwidth}\centering
+\barchart{2025-12-27/29.3/29.3\,\%, 2026-03-28/26.6/26.6\,\%, 2026-06-27/27.2/27.2\,\%}{0.75}{7}
+\vskip0.8mm
+\src{Apple, net margin per quarter, from \texttt{company\_quarter\_market}}
+\end{columns}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{1. Business problem: three sources combined by hand}
+\begin{columns}[T,onlytextwidth]
+\column{0.58\textwidth}
+\hplain{As-is}
+\begin{blist}
+\item Filings, macro series and prices \textbf{downloaded by hand}
+\item XBRL tag and unit differences fixed in Excel
+\item No audit trail, results \textbf{days after a filing}
+\end{blist}
+\vskip2mm
+\hplain{To-be}
+\begin{blist}
+\item Daily automated load from \textbf{3 sources}
+\item Validated, with a rejects table; raw data stored unchanged
+\item One query: company $\times$ quarter $\times$ macro $\times$ price
+\end{blist}
+\column{0.38\textwidth}
+\begin{wcard}
+\hthree{The analyst's question}
+How did a company perform \emph{in the context of} rates, inflation and the market's reaction?
+\end{wcard}
+\end{columns}
+\vskip4mm
+\begin{shadebox}
+\textbf{Goal:} 30 US companies, daily batch, new filings visible within 1 day, about 2 USD/month.
+\end{shadebox}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{2. Stakeholders and value}
+\vskip1mm
+{\cardsize\renewcommand{\arraystretch}{1.55}
+\begin{tabular}{@{}L{25mm}L{42mm}L{63mm}@{}}
+\textbf{Stakeholder} & \textbf{Need} & \textbf{Benefit, measured by}\\ \hrow
+Equity analyst & Current fundamentals without copying & About a day of manual work saved per reporting season (freshness KPI)\\ \lrow
+Portfolio manager & Results in macro context & One SQL view instead of three downloads (\texttt{company\_quarter\_market})\\ \lrow
+Compliance & Evidence of what data was used & Immutable raw zone, run summary with counts and failures per day\\ \lrow
+IT / owner & Low effort and cost & Serverless, retries, about 2 USD/month (reliability and cost KPIs)\\ \lrow
+\end{tabular}}
+\vskip5mm
+\begin{shadebox}
+Each benefit is tied to a KPI on slide 6, so the sponsor can accept the result against measured values.
+\end{shadebox}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{3. Architecture and cost: a daily serverless batch}
+\centering
+\begin{tikzpicture}[node distance=2.2mm and 5.5mm]
+\node[stp] (s1) {\st{SEC EDGAR}{XBRL facts}};
+\node[stp, below=of s1] (s2) {\st{FRED API}{key in \mbox{Secrets Manager}}};
+\node[stp, below=of s2] (s3) {\st{Yahoo Finance}{daily prices}};
+\node[stp, right=of s1] (l1) {\st{Lambda}{ingest\_edgar}};
+\node[stp, right=of s2] (l2) {\st{Lambda}{ingest\_fred}};
+\node[stp, right=of s3] (l3) {\st{Lambda}{ingest\_yahoo}};
+\node[stp, right=of l2] (raw) {\st{S3 raw}{unchanged JSON}};
+\node[stp, right=of raw] (cur) {\st{S3 curated}{JSON Lines + rejects}};
+\node[stp, right=of cur] (ath) {\st{Athena + Glue}{Catalog, SQL views}};
+\node[stp, text width=44mm, minimum height=6mm, anchor=west] (eb) at ([xshift=-4mm]raw.west |- s1)
+  {{\fontsize{7.6}{9}\selectfont\bfseries\color{accent}EventBridge} daily 17:00 UTC, starts all three};
+\foreach \i in {1,2,3}{\draw[ar] (s\i) -- (l\i);}
+\foreach \i in {1,2,3}{\draw[ar] (l\i.east) -- (raw.west);}
+\draw[ar] (eb.west) -- (eb.west -| l1.east);
+\draw[ar] (raw) -- (cur);
+\draw[ar] (cur) -- (ath);
+\end{tikzpicture}
+\vskip3mm\raggedright
+\begin{columns}[T,onlytextwidth]
+\column{0.62\textwidth}
+\hplain{Why this design}
+{\cardsize
+\begin{blist}
+\item \textbf{Batch:} filings quarterly, macro monthly, prices daily
+\item \textbf{Cleaning in Lambda} instead of a Glue Spark job: about 30 documents per load, plain tested Python
+\item \textbf{JSON Lines} instead of Parquet: small volume; Glue is the Data Catalog, integration is SQL
+\end{blist}}
+\column{0.34\textwidth}
+\begin{wcard}[halign=center, before upper={\centering}]
+\bignum{$\approx$1.9 USD}
+{\smallsize estimated per month: Athena 1.48 + Secrets Manager 0.40 + S3 0.02 + Lambda 0 (free tier)\par}
+\vskip1mm
+{\smallsize\color{accent}\textbf{Actual 1--10 Dec: 0.08 USD}\par}
+\end{wcard}
+\src{Estimate: AWS Pricing Calculator. Actual: AWS Billing console.}
+\end{columns}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{4. Data sources and SQL integration}
+\vskip1mm
+{\cardsize\renewcommand{\arraystretch}{1.4}
+\begin{tabular}{@{}L{20mm}L{34mm}L{32mm}L{40mm}@{}}
+ & \textbf{SEC EDGAR} & \textbf{FRED} & \textbf{Yahoo Finance}\\ \hrow
+Data & Company fundamentals (XBRL) & 7 macro series & Daily prices, volume\\ \lrow
+Calls/day & 30 & 7 & 30\\ \lrow
+Access & Free, User-Agent & Free API key & Unofficial chart endpoint\\ \lrow
+Changes & A few times a quarter & Daily or monthly & Every trading day\\ \lrow
+\end{tabular}}
+\vskip4mm
+{\cardsize\textbf{Integration in Athena:} \texttt{company\_quarter\_market} joins the three on calendar quarter. Example, Apple:\par}
+\vskip1.5mm
+{\cardsize\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{@{}L{22mm}R{20mm}R{20mm}R{20mm}R{17mm}R{20mm}@{}}
+\textbf{Quarter end} & \textbf{Net margin \%} & \textbf{Fed funds \%} & \textbf{10y yield \%} & \textbf{Close} & \textbf{Price chg \%}\\ \hrow
+2026-06-27 & 27.2 & 3.63 & 4.42 & 289.36 & 14.0\\ \lrow
+2026-03-28 & 26.6 & 3.64 & 4.20 & 253.79 & $-$6.7\\ \lrow
+2025-12-27 & 29.3 & 3.90 & 4.10 & 271.86 & 6.8\\ \lrow
+\end{tabular}}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{5. Cleaning and validation}
+\begin{columns}[T,onlytextwidth]
+\column{0.47\textwidth}
+\hplain{Every load}
+\begin{nlist}
+\item Raw response stored unchanged (audit, replay)
+\item Parse and validate in \texttt{transform.py}
+\item Valid rows and rejects (with reason) as JSON Lines
+\item Run summary file with counts and failures
+\end{nlist}
+\column{0.49\textwidth}
+\hplain{Rules}
+\begin{blist}
+\item \textbf{EDGAR:} tag mapping, unit check, restated facts collapsed, no future periods, no negative assets
+\item \textbf{FRED:} missing values (``.'') dropped
+\item \textbf{Yahoo:} no missing or non-positive close, high $\ge$ low, complete days only
+\item Re-run on the same day overwrites the same key: no duplicates
+\end{blist}
+\end{columns}
+\vskip4mm
+\begin{shadebox}
+\textbf{Result so far:} 0 rejected rows on every day, rules proven by 17 passing unit tests.
+\end{shadebox}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{6. KPIs: targets and measured values}
+\vskip1mm
+{\cardsize\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{@{}L{22mm}L{32mm}L{56mm}L{14mm}@{}}
+\textbf{KPI} & \textbf{Target} & \textbf{Measured} & \\ \hrow
+Freshness & new filing $\le$ 1 day & 1 day (NVIDIA 10-Q, one filing) & \ok\\ \lrow
+Correctness & $<$ 1\% rejected & 0.0\% (EDGAR and prices) & \ok\\ \lrow
+Reliability & $\ge$ 98\% successful runs & every executed load succeeded: 8/8 EDGAR, 8/8 FRED, 2/2 Yahoo & \\ \lrow
+Cost & $\le$ 2.1 USD/month & 0.08 USD so far in Dec (1.9 estimated) & \ok\\ \lrow
+Coverage & $\ge$ 90\% companies complete & 86.7\% (26 of 30) & \\ \lrow
+Price coverage & 30 of 30 tickers & 30 of 30 & \ok\\ \lrow
+\end{tabular}}
+\vskip4mm
+\begin{shadebox}
+Targets come from the design, the sources and AWS prices; every KPI is a query or a CloudWatch metric inside the pipeline. Coverage of 86.7\,\% is explained by fiscal year-end quarters (Apple, Visa, Disney) and JPMorgan's bank-specific revenue tags.
+\end{shadebox}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{7. Proof that it runs repeatedly}
+\begin{tcbraster}[raster columns=3, raster equal height, raster column skip=4mm]
+\begin{wcard}[before upper={\centering}]\bignum{8}{\smallsize daily snapshots in the lake, 2026-12-03 to 12-10, all successful\par}\end{wcard}
+\begin{wcard}[before upper={\centering}]\bignum{30\,/\,30}{\smallsize companies, all FRED series and all tickers loaded\par}\end{wcard}
+\begin{wcard}[before upper={\centering}]\bignum{+8 rows}{\smallsize from the NVIDIA 10-Q filed on 12-09\par}\end{wcard}
+\end{tcbraster}
+\vskip3mm
+\begin{columns}[T,onlytextwidth]
+\column{0.56\textwidth}
+{\cardsize
+\begin{blist}
+\item \textbf{Labelled by trigger:} 12-03, 12-04 live; 12-05 to 12-09 replay (point-in-time backfill); 12-10 manual
+\item The data really changes: FRED grew from 6,257 to 6,266 rows
+\item Yahoo: 5-year history (backfill) plus a daily load, 30/30 tickers
+\end{blist}}
+\column{0.40\textwidth}
+\begin{shadebox}
+\textbf{Reading the labels:} every day carries its trigger (live, replay, manual). Replayed days are point-in-time reconstructions that show how the lake grows day by day; the EventBridge schedule is verified (success at the scheduled minute, 08:50 UTC on 12-04).
+\end{shadebox}
+\end{columns}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{8. Prices and the three-source view, as measured}
+\vskip1mm
+{\cardsize\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{@{}L{20mm}L{16mm}L{12mm}L{15mm}L{15mm}L{17mm}L{14mm}@{}}
+\textbf{Load} & \textbf{How} & \textbf{Range} & \textbf{Tickers} & \textbf{Rows} & \textbf{Rejected} & \textbf{Lag}\\ \hrow
+2026-12-09 & backfill & 5 y & 30\,/\,30 & 37,590 & 0 & 1 day\\ \lrow
+2026-12-10 & manual & 1 mo & 30\,/\,30 & 630 & 0 & 1 day\\ \lrow
+\end{tabular}}
+\vskip3mm
+\begin{columns}[T,onlytextwidth]
+\column{0.50\textwidth}
+\begin{wcard}
+\hthree{\texttt{company\_quarter\_market}}
+\begin{blist}
+\item 813 company-quarters, 30 tickers
+\item 603 (74\,\%) carry a price; the price history starts 2021-12-10
+\item NVIDIA, quarter still running (49 trading days): net margin 56.4\,\%, 10y yield 5.05\,\%
+\end{blist}
+\end{wcard}
+\column{0.46\textwidth}
+\begin{wcard}
+\hthree{Price KPIs}
+\begin{blist}
+\item Coverage 30 of 30: \ok
+\item Freshness 1 day: \ok
+\item Correctness 0.0\,\% rejected: \ok
+\end{blist}
+\end{wcard}
+\end{columns}
+\vskip3mm
+\begin{shadebox}
+\textbf{Result:} a 5-year history load and a daily-style load, 30 of 30 tickers each, 0 rejected rows. The chart endpoint delivers from AWS.
+\end{shadebox}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{9. What the pipeline delivers}
+\begin{columns}[T,onlytextwidth]
+\column{0.47\textwidth}
+\begin{wcard}
+\hthree{For the analyst}
+\begin{blist}
+\item One SQL view: company $\times$ quarter $\times$ macro $\times$ price
+\item 813 company-quarters, 30 companies
+\item New filings queryable the next day
+\item 7 macro series, 5 years of daily prices
+\end{blist}
+\end{wcard}
+\column{0.47\textwidth}
+\begin{wcard}
+\hthree{For the owner}
+\begin{blist}
+\item Serverless: three Lambdas, S3, Athena
+\item About 1.9 USD per month estimated, 0.08 USD actual (1--10 Dec)
+\item Raw data unchanged, rejects with reasons
+\item 17 unit tests on the cleaning rules
+\end{blist}
+\end{wcard}
+\end{columns}
+\vskip4mm
+\begin{shadebox}
+\textbf{Repository:} github.com/SQADDER13/stockmacro (private, examiners added)
+\end{shadebox}
+\end{frame}
+
+% =====================================================================
+\begin{frame}[plain]
+\vspace*{16mm}
+\begin{columns}[c,onlytextwidth]
+\column{0.58\textwidth}
+{\fontsize{19}{22}\selectfont\bfseries\color{accent}Thank you\par}
+\vskip4mm
+{\color{rule}\hrule height 0.25mm}\vskip3.5mm
+{\fontsize{9.4}{13}\selectfont\itshape Questions are welcome.\par}
+\vskip5mm
+{\fontsize{7.8}{11.5}\selectfont\color{muted}Domonkos Csontos \textperiodcentered\ K8C31E\par}
+\column{0.38\textwidth}\centering
+\barchart{2025-12-27/6.8/+6.8\,\%, 2026-03-28/-6.7/$-$6.7\,\%, 2026-06-27/14.0/+14.0\,\%}{0.8}{18}
+\vskip0.8mm
+\src{Apple, price change per quarter, from \texttt{company\_quarter\_market}}
+\end{columns}
+\end{frame}
+
+\end{document}
