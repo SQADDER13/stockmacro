@@ -8,7 +8,7 @@
 | Clean + validate | `src/transform.py` | XBRL tag mapping with priority (e.g. `RevenueFromContract...` over legacy `Revenues`), keep 10-Q/10-K only, unit check, rules (missing value, period end before start, future period, negative assets/revenue, missing filing reference), de-duplicate restatements (latest filing wins), FRED `.` dropped. Called by both Lambdas right after the raw file is stored |
 | Curate | `src/ingest_edgar.py`, `src/ingest_fred.py` | Writes JSON Lines to `curated/fundamentals/`, `curated/fundamentals_rejects/`, `curated/macro/`, one file per `ingest_date` => same key on re-run = **idempotent** |
 | Integrate | `sql/views.sql` | `company_quarter_macro` joins EDGAR and FRED in Athena SQL (tables in the Glue Data Catalog) |
-| Schedule | `infra/template.yaml` | EventBridge schedule on each function, daily 06:00 UTC |
+| Schedule | `infra/template.yaml` | EventBridge schedule on each function, daily 17:00 UTC |
 
 ## 5.2 Why this works beyond a single run
 - Scheduled daily (EventBridge), no manual step.
@@ -32,7 +32,7 @@ See README quick start. Local test without AWS: `python -m pytest tests`.
 Deployed in the AWS Academy Learner Lab, region us-east-1, stack `stockmacro`. Lake bucket: `stockmacro-lake-076625553389-us-east-1`.
 
 ### Run 1 (manual, 2026-12-03)
-Both functions invoked by hand after deployment (the daily schedule takes over from 2026-12-04, 06:00 UTC).
+Both functions invoked by hand after deployment (the daily schedule was first set to 06:00 UTC, later moved to 17:00 UTC, see the schedule test below).
 
 | Function | Result |
 |---|---|
@@ -54,6 +54,34 @@ KPI queries (`sql/kpi_queries.sql`, run with `scripts/run_sql.py`):
 | Freshness | 0 new filings so far: it can only count filings that first appear after the first load, so it fills in from day 2 |
 | Correctness | 0 invalid of 5,367 = 0.0 % (target < 1 %) |
 | Coverage | 26 of 30 companies = 86.7 % (target >= 90 %), see interpretation |
+
+### Schedule test and lab limitation (2026-12-04)
+The first scheduled run (06:00 UTC on 2026-12-04) happened while no lab session was open. Evidence from CloudWatch:
+
+| Check | Result |
+|---|---|
+| EventBridge `TriggeredRules` / `Invocations` at 06:00 UTC | 1 / 1, `FailedInvocations` 0: the schedule fired and delivered the call |
+| Lambda `Errors` at 06:00 UTC | 3 per function (1 attempt + 2 automatic async retries), no log stream, no data written |
+| Manual runs at ~08:45 UTC with the session open | succeeded (30/30 companies, 5/5 series) |
+| Scheduled test at 08:50 UTC with the session open (rule temporarily set to that minute) | succeeded: new log stream, `curated/.../ingest_date=2026-12-04/` files rewritten at 08:50:37 and 08:50:58 |
+| Controlled test at 11:03 UTC: rule set to that minute, lab session ended just before | failed: Lambda `Errors` = 3 in that 5-minute window, S3 files unchanged (still the 08:50 timestamps) |
+
+Conclusion: the pipeline and the schedule work, but in the AWS Academy Learner Lab the functions only execute successfully while a lab session is open. This was reproduced in a controlled test (same schedule, same code: success with a session open at 08:50, failure with the session ended at 11:03). The internal reason is not visible from inside the lab: the failed attempts leave no logs. The schedule was therefore moved to 17:00 UTC (18:00 local time), when a session is open. This is a limitation of the lab environment, not of the design: in a normal AWS account the same template runs unattended. The failed 06:00 run counts against the reliability KPI (1 failed run of the first days) and is reported as such.
+
+### Manual runs and backfill (point-in-time replay)
+Because the lab only executes the functions while a session is open, some days were produced by invoking the functions by hand. Every run summary (`logs/runs/<source>/ingest_date=.../summary.json`) records how the run was started in the field `trigger`:
+
+| trigger | Meaning |
+|---|---|
+| `schedule` | started by the EventBridge rule (real scheduled run, session open) |
+| `manual` | invoked by hand for today's date |
+| `backfill` | invoked by hand with `ingest_date` in the past: a **replay** of that day |
+
+A backfill is a point-in-time replay, not a copy of today's data under an old label:
+- **EDGAR:** every fact carries its filing date (`filed`). In a backfill run, facts filed after the `ingest_date` are dropped in the curated zone, so the curated table contains what it would have contained on that day. The raw file stays the unchanged API response. The "future period" rule is evaluated against the replay date.
+- **FRED:** the API is called with `realtime_start` = `realtime_end` = the replay date (vintage data), so the series are returned as they were published on that day.
+
+What this means for the KPIs: replayed days show how the data would have grown day by day (new filings, new FRED observations), which demonstrates the daily append-only design and the `*_latest` views. They do **not** measure the real pipeline: in a replay a filing appears on the day it was filed, so freshness is trivially 0 days. Freshness is therefore evaluated only on real runs (`trigger` = `schedule` or `manual`), and replayed days are labelled as such in this document.
 
 ### Runs on later days
 > TODO: after 5 or more days, add a table of daily runs here (date, both functions OK, valid/rejected rows) from the CloudWatch metrics (command in `04-kpis.md`) and `logs/runs/*/summary.json`, plus the schedule test result (did the 06:00 UTC run start without anyone opening the lab?).

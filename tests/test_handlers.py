@@ -47,19 +47,23 @@ def test_edgar_and_fred_handlers_write_raw_and_curated():
     edgar.fetch = lambda url: json.dumps(facts).encode()
     summary = edgar.handler({"ingest_date": "2026-12-03"}, None)
     assert (summary["valid_rows"], summary["rejected_rows"]) == (1, 1)
+    assert summary["trigger"] == "backfill"                     # ingest_date given by hand and not today
     assert "raw/edgar/companyfacts/cik=0000320193/ingest_date=2026-12-03/companyfacts.json" in s3.objects
     good = json.loads(s3.objects["curated/fundamentals/ingest_date=2026-12-03/data.jsonl"].splitlines()[0])
     bad = json.loads(s3.objects["curated/fundamentals_rejects/ingest_date=2026-12-03/data.jsonl"].splitlines()[0])
     assert good["metric"] == "net_income" and bad["reject_reason"] == "negative_assets"
 
+    assert edgar.handler({"source": "aws.events"}, None)["trigger"] == "schedule"
     before = dict(s3.objects)
     edgar.handler({"ingest_date": "2026-12-03"}, None)          # re-run same day
     assert s3.objects.keys() == before.keys()                   # idempotent: same keys, no duplicates
 
     fred = load("ingest_fred", s3)
-    fred.fetch = lambda url: json.dumps({"observations": [
+    urls = []
+    fred.fetch = lambda url: urls.append(url) or json.dumps({"observations": [
         {"date": "2026-11-01", "value": "4.1"}, {"date": "2026-11-02", "value": "."}]}).encode()
     summary = fred.handler({"ingest_date": "2026-12-03"}, None)
+    assert all("realtime_start=2026-12-03" in u for u in urls)   # backfill asks FRED for that day's vintage
     assert summary["rows"] == 5                                  # 1 valid row per series, '.' dropped
     macro = [json.loads(l) for l in s3.objects["curated/macro/ingest_date=2026-12-03/data.jsonl"].splitlines()]
     assert {m["series_id"] for m in macro} == set(fred.SERIES) and all(m["value"] == 4.1 for m in macro)

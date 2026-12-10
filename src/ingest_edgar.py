@@ -16,7 +16,7 @@ import urllib.request
 
 import boto3
 
-from transform import flatten_companyfacts, load_tag_mapping, to_jsonl
+from transform import run_trigger, flatten_companyfacts, load_tag_mapping, to_jsonl
 
 s3 = boto3.client("s3")
 
@@ -58,7 +58,9 @@ def load_tag_map():
 
 
 def handler(event, context):
-    ingest_date = (event or {}).get("ingest_date") or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+    today = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+    ingest_date = (event or {}).get("ingest_date") or today
+    backfill = run_trigger(event, ingest_date, today) == "backfill"   # point-in-time replay of a past day
     watchlist = load_watchlist()
     tag_map = load_tag_map()
     ticker_by_cik = {int(r["cik"]): r["ticker"] for r in watchlist}
@@ -72,7 +74,9 @@ def handler(event, context):
             body = fetch(URL.format(cik=cik))
             json.loads(body)  # sanity check only; the stored object stays byte-identical
             s3.put_object(Bucket=BUCKET, Key=key, Body=body, ContentType="application/json")
-            rows = flatten_companyfacts(body.decode("utf-8"), ticker_by_cik, tag_map, ingest_date)
+            rows = flatten_companyfacts(body.decode("utf-8"), ticker_by_cik, tag_map, ingest_date,
+                                        today=dt.date.fromisoformat(ingest_date) if backfill else None,
+                                        as_of=ingest_date if backfill else None)
             for r in rows:
                 (rejects if r["reject_reason"] else valid).append(r)
             ok.append(row["ticker"])
@@ -86,7 +90,7 @@ def handler(event, context):
         s3.put_object(Bucket=BUCKET, Key=f"curated/{table}/ingest_date={ingest_date}/data.jsonl",
                       Body=to_jsonl(rows, drop).encode("utf-8"), ContentType="application/x-ndjson")
 
-    summary = {"source": "edgar", "ingest_date": ingest_date, "requested": len(watchlist),
+    summary = {"source": "edgar", "ingest_date": ingest_date, "trigger": run_trigger(event, ingest_date, today), "requested": len(watchlist),
                "succeeded": len(ok), "failed": failed, "valid_rows": len(valid), "rejected_rows": len(rejects)}
     print(json.dumps(summary))  # structured log line -> CloudWatch Logs
     s3.put_object(Bucket=BUCKET, Key=f"logs/runs/edgar/ingest_date={ingest_date}/summary.json",

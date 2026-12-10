@@ -65,6 +65,13 @@ def test_other_forms_and_old_periods_skipped():
     assert rows == []
 
 
+def test_as_of_drops_facts_filed_later():
+    raw = doc(NetIncomeLoss={"USD": [fact(1, "2026-01-01", "2026-03-31", "2026-04-30"),
+                                     fact(2, "2026-04-01", "2026-06-30", "2026-07-30", accn="y")]})
+    rows = flatten_companyfacts(raw, {320193: "AAPL"}, TAGS, "2026-05-01", today=dt.date(2026, 5, 1), as_of="2026-05-01")
+    assert [r["value"] for r in rows] == [1]          # the July filing did not exist yet on 1 May
+
+
 def test_fred_drops_missing_dots():
     raw = json.dumps({"observations": [{"date": "2026-11-27", "value": "."}, {"date": "2026-11-28", "value": "4.05"}]})
     rows = flatten_fred(raw, "DGS10", "2026-12-03")

@@ -23,11 +23,13 @@ def _d(s):
     return dt.date.fromisoformat(s) if s else None
 
 
-def flatten_companyfacts(raw_text, ticker_by_cik, tag_map, ingest_date, today=None):
+def flatten_companyfacts(raw_text, ticker_by_cik, tag_map, ingest_date, today=None, as_of=None):
     """One raw companyfacts JSON -> list of row dicts.
     Every row has `reject_reason` = None (valid) or a short string (invalid).
     Duplicate facts (same metric+period, restated in later filings) are collapsed:
-    lower tag priority wins, then the most recently filed value."""
+    lower tag priority wins, then the most recently filed value.
+    `as_of` (YYYY-MM-DD, used for backfill) drops facts filed after that date, which rebuilds
+    what the curated table would have contained on that day (EDGAR tags every fact with `filed`)."""
     today = today or dt.date.today()
     doc = json.loads(raw_text)
     cik = int(doc["cik"])
@@ -42,6 +44,8 @@ def flatten_companyfacts(raw_text, ticker_by_cik, tag_map, ingest_date, today=No
         for unit, facts in gaap[tag].get("units", {}).items():
             for f in facts:
                 if f.get("form") not in ALLOWED_FORMS:
+                    continue
+                if as_of and (f.get("filed") or "") > as_of:
                     continue
                 if f.get("end", "") < MIN_PERIOD_END:
                     continue
@@ -105,6 +109,15 @@ def flatten_fred(raw_text, series_id, ingest_date):
         rows.append({"series_id": series_id, "obs_date": o["date"], "value": float(v),
                      "ingest_date": ingest_date})
     return rows
+
+
+def run_trigger(event, ingest_date, today):
+    """How was this run started? Written into every run summary so the history is honest:
+    'schedule' = EventBridge, 'manual' = invoked by hand for today, 'backfill' = invoked by
+    hand with an ingest_date other than today (the data is fetched today, labelled with that date)."""
+    if (event or {}).get("source") == "aws.events":
+        return "schedule"
+    return "manual" if ingest_date == today else "backfill"
 
 
 def to_jsonl(rows, drop=("ingest_date", "reject_reason")):

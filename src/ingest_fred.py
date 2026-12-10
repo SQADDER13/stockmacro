@@ -11,7 +11,7 @@ import urllib.request
 
 import boto3
 
-from transform import flatten_fred, to_jsonl
+from transform import run_trigger, flatten_fred, to_jsonl
 
 s3 = boto3.client("s3")
 secrets = boto3.client("secretsmanager")
@@ -42,14 +42,18 @@ def fetch(url, retries=4):
 
 
 def handler(event, context):
-    ingest_date = (event or {}).get("ingest_date") or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+    today = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+    ingest_date = (event or {}).get("ingest_date") or today
+    backfill = run_trigger(event, ingest_date, today) == "backfill"   # point-in-time replay of a past day
     api_key = secrets.get_secret_value(SecretId=SECRET_NAME)["SecretString"].strip()
     ok, failed = [], []
     macro = []
 
     for sid in SERIES:
-        qs = urllib.parse.urlencode({"series_id": sid, "api_key": api_key, "file_type": "json",
-                                     "observation_start": OBS_START})
+        params = {"series_id": sid, "api_key": api_key, "file_type": "json", "observation_start": OBS_START}
+        if backfill:  # FRED vintage data: the series as it was published on that day
+            params.update(realtime_start=ingest_date, realtime_end=ingest_date)
+        qs = urllib.parse.urlencode(params)
         try:
             body = fetch(f"{BASE}?{qs}")
             json.loads(body)
@@ -64,7 +68,7 @@ def handler(event, context):
     s3.put_object(Bucket=BUCKET, Key=f"curated/macro/ingest_date={ingest_date}/data.jsonl",
                   Body=to_jsonl(macro).encode("utf-8"), ContentType="application/x-ndjson")
 
-    summary = {"source": "fred", "ingest_date": ingest_date, "requested": len(SERIES),
+    summary = {"source": "fred", "ingest_date": ingest_date, "trigger": run_trigger(event, ingest_date, today), "requested": len(SERIES),
                "succeeded": len(ok), "failed": failed, "rows": len(macro)}
     print(json.dumps(summary))
     s3.put_object(Bucket=BUCKET, Key=f"logs/runs/fred/ingest_date={ingest_date}/summary.json",
