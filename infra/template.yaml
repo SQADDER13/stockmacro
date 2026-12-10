@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
-Description: "Stock fundamentals (SEC EDGAR) and macro (FRED): two Lambdas, S3 lake, Athena"
+Description: "Stock fundamentals (SEC EDGAR), macro (FRED) and daily prices (Yahoo Finance): three Lambdas, S3 lake, Athena"
 
 Parameters:
   Project: {Type: String, Default: stockmacro}
@@ -56,6 +56,23 @@ Resources:
           Type: Schedule
           Properties: {Schedule: !Ref ScheduleExpression, Enabled: true}
 
+  IngestYahooFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${Project}-ingest-yahoo"
+      CodeUri: ../src/
+      Handler: ingest_yahoo.handler
+      Runtime: python3.12
+      MemorySize: 256
+      Timeout: 300
+      Environment:
+        Variables: {LAKE_BUCKET: !Ref LakeBucket, YAHOO_RANGE: "1mo"}
+      Role: !Sub "arn:aws:iam::${AWS::AccountId}:role/${LabRoleName}"
+      Events:
+        Daily:
+          Type: Schedule
+          Properties: {Schedule: !Ref ScheduleExpression, Enabled: true}
+
   AthenaWorkgroup:
     Type: AWS::Athena::WorkGroup
     Properties:
@@ -69,4 +86,5 @@ Outputs:
   LakeBucketName: {Value: !Ref LakeBucket}
   EdgarFunction: {Value: !Ref IngestEdgarFunction}
   FredFunction: {Value: !Ref IngestFredFunction}
+  YahooFunction: {Value: !Ref IngestYahooFunction}
   AthenaWorkgroup: {Value: !Ref AthenaWorkgroup}

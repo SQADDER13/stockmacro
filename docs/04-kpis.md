@@ -9,7 +9,7 @@
 | 5 | *(business)* **Coverage**: companies with all 4 quarterly metrics for their latest quarter | >= 90 % | Tag inconsistency risk from the deck | `sql/kpi_queries.sql` last query |
 
 ```bash
-for FN in stockmacro-ingest-edgar stockmacro-ingest-fred; do
+for FN in stockmacro-ingest-edgar stockmacro-ingest-fred stockmacro-ingest-yahoo; do
   for M in Invocations Errors; do
     aws cloudwatch get-metric-statistics --namespace AWS/Lambda --metric-name $M \
       --dimensions Name=FunctionName,Value=$FN --start-time 2026-12-04T00:00:00Z --end-time 2027-03-04T00:00:00Z \
@@ -17,9 +17,12 @@ for FN in stockmacro-ingest-edgar stockmacro-ingest-fred; do
   done
 done
 ```
-Daily success rate = 1 - Errors / Invocations (a day counts as successful only if both functions succeeded).
+Daily success rate = 1 - Errors / Invocations (a day counts as successful only if all three functions succeeded).
+
+## KPIs of the third source (Yahoo prices, added 2026-12-10)
+Price coverage (30 of 30 tickers with a bar on the latest trading day), price freshness (at most 1 trading day between load and newest bar) and price correctness (< 1 % rejected rows), with queries in `sql/kpi_prices.sql`. Targets, basis and the honest status (no real-run results yet) are in `07-yahoo-finance-extension.md`. The reliability KPI now covers three functions, and Yahoo is the most likely one to fail because it is unofficial.
 
 ## Notes you must be able to defend
-- `filed` has **day** granularity, so "under 24 h" is measured as "<= 1 calendar day". A filing made after the 06:00 UTC run is picked up the next morning.
+- `filed` has **day** granularity, so "under 24 h" is measured as "<= 1 calendar day". A filing made after the 17:00 UTC run is picked up the next day.
 - The deck says "90 days" for reliability, but the project lasts 6 weeks: report the observed window (e.g. 14-30 runs) and say so.
 - The 1 % correctness target was a placeholder. First measured value: 0.0 % (0 of 5,367, run 1). The coverage target of 90 % was not met in run 1 (86.7 %), see `05-implementation.md`.

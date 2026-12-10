@@ -1,11 +1,12 @@
 # 3. Pipeline architecture and costs
 
 ```
-EventBridge (daily 06:00 UTC)
+EventBridge (daily 17:00 UTC)
    |-- Lambda ingest_edgar --> S3 raw/edgar (unchanged JSON)  --> clean + validate --> S3 curated (fundamentals, fundamentals_rejects)
    |-- Lambda ingest_fred  --> S3 raw/fred  (unchanged JSON)  --> clean            --> S3 curated (macro)
+   |-- Lambda ingest_yahoo --> S3 raw/yahoo (unchanged JSON)  --> clean + validate --> S3 curated (prices, prices_rejects)
                                         curated JSON Lines, partitioned by ingest_date
-                                        -> Athena + AWS Glue Data Catalog (tables, views, SQL join EDGAR x FRED, KPI queries)
+                                        -> Athena + AWS Glue Data Catalog (tables, views, SQL join EDGAR x FRED x Yahoo, KPI queries)
 Security / ops: IAM role (LabRole in the lab), private encrypted bucket (SSE-S3), FRED key in Secrets Manager, logs in CloudWatch
 ```
 
@@ -19,12 +20,13 @@ Security / ops: IAM role (LabRole in the lab), private encrypted bucket (SSE-S3)
 | Curated as JSON Lines, not Parquet | Lambda has no Parquet library by default and the volume is small; Athena reads JSON natively. Parquet would be the choice at larger scale |
 | Append-only daily snapshots + "latest" views | Keeps history (restatements, FRED revisions, first-seen date for the freshness KPI) and makes reruns idempotent |
 | Partition projection in Athena | New daily partitions are queryable without crawlers or `MSCK REPAIR` |
-| No orchestrator | The two sources are independent, so two scheduled functions are enough |
+| No orchestrator | The three sources are independent, so three scheduled functions are enough. A failing source (e.g. Yahoo blocking) does not stop the other two |
+| Yahoo via its chart endpoint with `urllib`, not the `yfinance` package | Same style as the EDGAR and FRED calls, no pandas/numpy/native dependencies in the Lambda package. See `07-yahoo-finance-extension.md` |
 
 ## How the design supports the business goals
 - *Fresh*: daily schedule + retry/backoff on API errors; freshness KPI measured from the data itself.
 - *Trustworthy*: validation rules, rejects table, correctness KPI, immutable raw zone.
-- *Integrated*: `company_quarter_macro` joins EDGAR and FRED in SQL on calendar quarter.
+- *Integrated*: `company_quarter_macro` joins EDGAR and FRED in SQL on calendar quarter, `company_quarter_market` adds the Yahoo prices.
 - *Cheap*: see below; no always-on component, everything is pay per use.
 
 ## Costs (AWS Pricing Calculator, us-east-1)
@@ -32,14 +34,14 @@ Estimate to be confirmed in the calculator (replace screenshots in `docs/img/`):
 
 | Service | Monthly (USD) | Assumption |
 |---|---|---|
-| Lambda | 0.00 | 2 functions, 60 invocations/month, 1 GB, ~1 min each (free tier) |
+| Lambda | 0.00 | 3 functions, 90 invocations/month, 256 MB to 1 GB, ~1 min each (free tier) |
 | S3 | 0.02 | 1 GB Standard |
 | Athena | 1.48 | 10 queries/day, ~1 GB scanned each (conservative; real scans are MBs) |
 | Secrets Manager | 0.40 | 1 secret |
 | CloudWatch logs | ~0.00 | Free tier |
 | **Total** | **~1.90** | |
 
-Environment: AWS Academy Learner Lab (regions limited to us-east-1/us-west-2, IAM role creation blocked, so both functions use the pre-made `LabRole`). Costs are covered by the lab credit.
+Environment: AWS Academy Learner Lab (regions limited to us-east-1/us-west-2, IAM role creation blocked, so all three functions use the pre-made `LabRole`). Costs are covered by the lab credit.
 
 Control: Athena workgroup scan limit of 10 GB per query.
 > Deliberately left out to keep the pipeline simple: QuickSight (24 USD/month), Glue ETL job, Step Functions, KMS key, CloudWatch alarms/SNS, AWS Budgets.

@@ -111,6 +111,64 @@ def flatten_fred(raw_text, series_id, ingest_date):
     return rows
 
 
+# --- Yahoo Finance daily prices (third source) ---
+def _at(values, i):
+    return values[i] if values and i < len(values) else None
+
+
+def flatten_yahoo(body, ticker, ingest_date):
+    """Yahoo Finance chart JSON -> (valid_rows, rejected_rows) for one ticker.
+
+    Only complete trading days strictly before ingest_date are kept: the bar of the
+    ingest day itself can still be in progress when the schedule fires (17:00 UTC is
+    before the US market close), and a replayed past day must not see the future.
+    """
+    chart = json.loads(body).get("chart") or {}
+    if chart.get("error"):
+        raise ValueError("yahoo_error")
+    results = chart.get("result") or []
+    if not results:
+        raise ValueError("no_result")
+    r = results[0]
+    meta = r.get("meta") or {}
+    offset = int(meta.get("gmtoffset") or 0)
+    currency = meta.get("currency")
+    indicators = r.get("indicators") or {}
+    quote = (indicators.get("quote") or [{}])[0]
+    adj = ((indicators.get("adjclose") or [{}])[0]).get("adjclose") or []
+
+    valid, rejected, seen = [], [], set()
+    for i, ts in enumerate(r.get("timestamp") or []):
+        trade_date = dt.datetime.fromtimestamp(ts + offset, dt.timezone.utc).date().isoformat()
+        if trade_date >= ingest_date:
+            continue                                   # incomplete day or the future
+        row = {"ticker": ticker, "trade_date": trade_date,
+               "open": _at(quote.get("open"), i), "high": _at(quote.get("high"), i),
+               "low": _at(quote.get("low"), i), "close": _at(quote.get("close"), i),
+               "adj_close": _at(adj, i), "volume": _at(quote.get("volume"), i),
+               "currency": currency, "ingest_date": ingest_date}
+        for k in ("open", "high", "low", "close", "adj_close"):
+            if row[k] is not None:
+                row[k] = round(float(row[k]), 4)
+        reason = None
+        if row["close"] is None:
+            reason = "missing_close"
+        elif row["close"] <= 0:
+            reason = "non_positive_price"
+        elif row["high"] is not None and row["low"] is not None and row["high"] < row["low"]:
+            reason = "high_below_low"
+        elif row["volume"] is not None and row["volume"] < 0:
+            reason = "negative_volume"
+        elif trade_date in seen:
+            reason = "duplicate_day"
+        if reason:
+            rejected.append({**row, "reject_reason": reason})
+        else:
+            seen.add(trade_date)
+            valid.append(row)
+    return valid, rejected
+
+
 def run_trigger(event, ingest_date, today):
     """How was this run started? Written into every run summary so the history is honest:
     'schedule' = EventBridge, 'manual' = invoked by hand for today, 'backfill' = invoked by
