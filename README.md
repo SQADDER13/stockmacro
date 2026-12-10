@@ -69,4 +69,4 @@ Run the tests locally, no AWS needed: `python -m pytest tests`
 
 ## Author
 
-Domonkos Csontos (K8C31E), Large-Scale Data Architectures, final project.
+Domonkos Csontos, Large-Scale Data Architectures, final project.
