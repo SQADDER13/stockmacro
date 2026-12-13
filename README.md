@@ -67,9 +67,6 @@ aws lambda invoke --function-name stockmacro-ingest-yahoo --region us-east-1 /de
 
 Run the tests locally, no AWS needed: `python -m pytest tests`
 
-## Info
-
-Domonkos Csontos, Large-Scale Data Architectures, final project.
 
 ## Declaration on the use of generative AI
 I, the undersigned student **Csontos Domonkos**, declare that I have used a generative artificial intelligence system or service to complete the final project related to the subject *Large-Scale Data Architectures* as follows:
